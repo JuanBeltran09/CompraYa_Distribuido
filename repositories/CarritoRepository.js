@@ -1,6 +1,9 @@
 const { getCassandraClient } = require('../database/db');
 const { trackExecution } = require('../database/tracker');
+const { types } = require('cassandra-driver');
 const ProductoRepository = require('./ProductoRepository');
+
+const Uuid = types.Uuid;
 
 class CarritoRepository {
   /**
@@ -12,13 +15,15 @@ class CarritoRepository {
     const client = getCassandraClient();
     const query = 'SELECT producto_id, nombre, cantidad, precio_unit, imagen_url, agregado_en FROM carrito_por_usuario WHERE usuario_id = ?';
     
+    const userUuid = Uuid.fromString(userId);
+
     const result = await trackExecution('Cassandra', `SELECT FROM carrito_por_usuario WHERE usuario_id = ${userId}`, () => {
-      return client.execute(query, [userId], { prepare: true });
+      return client.execute(query, [userUuid], { prepare: true });
     });
 
     const items = [];
     for (const row of result.rows) {
-      const prodId = row.producto_id;
+      const prodId = row.producto_id; // Already a native Uuid object from Cassandra
       
       // Query inventory stock dynamically for this product across all warehouses
       const stockQuery = 'SELECT cantidad, reservado FROM inventario_por_producto WHERE producto_id = ?';
@@ -33,8 +38,20 @@ class CarritoRepository {
 
       const price = parseFloat(row.precio_unit.toString());
 
+      // Query MongoDB catalog for details such as SKU
+      let sku = 'N/A';
+      try {
+        const { data: product } = await ProductoRepository.getById(prodId.toString());
+        if (product) {
+          sku = product.sku;
+        }
+      } catch (err) {
+        console.error(`Error loading SKU for product ${prodId}:`, err);
+      }
+
       items.push({
         producto_id: prodId.toString(),
+        sku: sku,
         nombre: row.nombre,
         cantidad: row.cantidad,
         precio_base: price, // matched to frontend state
@@ -63,10 +80,13 @@ class CarritoRepository {
   async addOrIncrementItem(userId, productId, cantidad) {
     const client = getCassandraClient();
 
+    const userUuid = Uuid.fromString(userId);
+    const prodUuid = Uuid.fromString(productId);
+
     // 1. Check if the item already exists in the user's cart
     const checkQuery = 'SELECT cantidad FROM carrito_por_usuario WHERE usuario_id = ? AND producto_id = ?';
     const checkRes = await trackExecution('Cassandra', `SELECT qty FROM carrito_por_usuario WHERE user=${userId} AND prod=${productId}`, () => {
-      return client.execute(checkQuery, [userId, productId], { prepare: true });
+      return client.execute(checkQuery, [userUuid, prodUuid], { prepare: true });
     });
 
     let newQty = cantidad;
@@ -88,8 +108,8 @@ class CarritoRepository {
       VALUES (?, ?, ?, ?, ?, ?, toTimestamp(now()))
     `;
     const params = [
-      userId,
-      productId,
+      userUuid,
+      prodUuid,
       product.nombre,
       newQty,
       price,
@@ -120,6 +140,9 @@ class CarritoRepository {
   async setItemQuantity(userId, productId, cantidad) {
     const client = getCassandraClient();
 
+    const userUuid = Uuid.fromString(userId);
+    const prodUuid = Uuid.fromString(productId);
+
     // Retrieve product metadata from MongoDB
     const { data: product } = await ProductoRepository.getById(productId);
     if (!product) {
@@ -133,8 +156,8 @@ class CarritoRepository {
       VALUES (?, ?, ?, ?, ?, ?, toTimestamp(now()))
     `;
     const params = [
-      userId,
-      productId,
+      userUuid,
+      prodUuid,
       product.nombre,
       cantidad,
       price,
@@ -165,8 +188,11 @@ class CarritoRepository {
     const client = getCassandraClient();
     const query = 'DELETE FROM carrito_por_usuario WHERE usuario_id = ? AND producto_id = ?';
 
+    const userUuid = Uuid.fromString(userId);
+    const prodUuid = Uuid.fromString(productId);
+
     await trackExecution('Cassandra', `DELETE FROM carrito_por_usuario user=${userId} prod=${productId}`, () => {
-      return client.execute(query, [userId, productId], { prepare: true });
+      return client.execute(query, [userUuid, prodUuid], { prepare: true });
     });
 
     return { queries: [] };
@@ -181,8 +207,10 @@ class CarritoRepository {
     const client = getCassandraClient();
     const query = 'DELETE FROM carrito_por_usuario WHERE usuario_id = ?';
 
+    const userUuid = Uuid.fromString(userId);
+
     await trackExecution('Cassandra', `DELETE FROM carrito_por_usuario (clear) user=${userId}`, () => {
-      return client.execute(query, [userId], { prepare: true });
+      return client.execute(query, [userUuid], { prepare: true });
     });
 
     return { queries: [] };

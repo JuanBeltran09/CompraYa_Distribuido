@@ -313,7 +313,7 @@ async function seed() {
           const qty = faker.number.int({ min: 10, max: 1000 });
           cassandraBatchQueries.push({
             query: cassandraQuery,
-            params: [pId, bodega, qty, 0, 5]
+            params: [cassandra.types.Uuid.fromString(pId), bodega, qty, 0, 5]
           });
         }
 

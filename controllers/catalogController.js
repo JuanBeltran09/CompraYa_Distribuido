@@ -1,6 +1,9 @@
 const ProductoRepository = require('../repositories/ProductoRepository');
 const InventarioRepository = require('../repositories/InventarioRepository');
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isValidUuid = (id) => typeof id === 'string' && UUID_REGEX.test(id);
+
 class CatalogController {
   /**
    * Fetch distinct categories from MongoDB.
@@ -110,10 +113,10 @@ class CatalogController {
   async getProductInventory(req, res) {
     const { producto_id } = req.params;
 
-    if (!producto_id) {
+    if (!producto_id || !isValidUuid(producto_id)) {
       return res.status(400).json({
         success: false,
-        message: 'Identificador de producto no especificado.'
+        message: 'Identificador de producto no especificado o inválido.'
       });
     }
 

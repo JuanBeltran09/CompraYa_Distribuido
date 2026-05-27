@@ -1,6 +1,7 @@
 const { getMongoDb, getRedisClient } = require('../database/db');
 const { trackExecution } = require('../database/tracker');
 const { ObjectId } = require('mongodb');
+const InventarioRepository = require('./InventarioRepository');
 
 class ProductoRepository {
   /**
@@ -90,6 +91,18 @@ class ProductoRepository {
       atributos: p.detalles || {}
     }));
 
+    // Load stocks in parallel from Cassandra for the returned catalog page products
+    await Promise.all(formattedProducts.map(async (p) => {
+      if (p.uuid) {
+        try {
+          p.stock_total = await InventarioRepository.getAvailableStock(p.uuid);
+        } catch (e) {
+          console.error(`Error loading stock for product ${p.sku}:`, e.message);
+          p.stock_total = 0;
+        }
+      }
+    }));
+
     const result = {
       data: formattedProducts,
       total,
@@ -135,6 +148,15 @@ class ProductoRepository {
       return { data: null, queries: [] };
     }
 
+    let stockTotal = 0;
+    if (product.uuid) {
+      try {
+        stockTotal = await InventarioRepository.getAvailableStock(product.uuid);
+      } catch (e) {
+        console.error(`Error loading stock for product details ID=${id}:`, e.message);
+      }
+    }
+
     return {
       data: {
         id: product.uuid || product._id.toString(),
@@ -151,7 +173,7 @@ class ProductoRepository {
         precio_descuento: product.precio?.descuento || null,
         moneda: product.precio?.moneda || 'COP',
         imagen_url: product.imagenes?.[0] || `https://picsum.photos/seed/${product.sku}/400/300`,
-        stock_total: product.stock_total || 0,
+        stock_total: stockTotal,
         atributos: product.detalles || {}
       },
       queries: []
@@ -173,6 +195,15 @@ class ProductoRepository {
       return { data: null, queries: [] };
     }
 
+    let stockTotal = 0;
+    if (product.uuid) {
+      try {
+        stockTotal = await InventarioRepository.getAvailableStock(product.uuid);
+      } catch (e) {
+        console.error(`Error loading stock for product details SKU=${sku}:`, e.message);
+      }
+    }
+
     return {
       data: {
         id: product.uuid || product._id.toString(),
@@ -189,7 +220,7 @@ class ProductoRepository {
         precio_descuento: product.precio?.descuento || null,
         moneda: product.precio?.moneda || 'COP',
         imagen_url: product.imagenes?.[0] || `https://picsum.photos/seed/${product.sku}/400/300`,
-        stock_total: product.stock_total || 0,
+        stock_total: stockTotal,
         atributos: product.detalles || {}
       },
       queries: []

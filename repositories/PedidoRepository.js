@@ -110,7 +110,7 @@ class PedidoRepository {
         `;
         await q(
           itemSql, 
-          [orderId, item.sku, item.nombre, item.cantidad, item.precio_unit], 
+          [orderId, item.sku || 'N/A', item.nombre, item.cantidad, item.precio_unit], 
           'Insert SQL Order Item'
         );
       }

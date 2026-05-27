@@ -1,5 +1,8 @@
 const { getCassandraClient } = require('../database/db');
 const { trackExecution } = require('../database/tracker');
+const { types } = require('cassandra-driver');
+
+const Uuid = types.Uuid;
 
 class InventarioRepository {
   /**
@@ -10,9 +13,11 @@ class InventarioRepository {
   async getInventoryByProductId(productId) {
     const client = getCassandraClient();
     const query = 'SELECT bodega_id, cantidad, reservado, umbral_minimo, ultima_actualizacion FROM inventario_por_producto WHERE producto_id = ?';
+    
+    const prodUuid = Uuid.fromString(productId);
 
     const result = await trackExecution('Cassandra', `SELECT FROM inventario_por_producto WHERE product=${productId}`, () => {
-      return client.execute(query, [productId], { prepare: true });
+      return client.execute(query, [prodUuid], { prepare: true });
     });
 
     const warehouses = result.rows.map(row => ({
@@ -51,6 +56,8 @@ class InventarioRepository {
     const client = getCassandraClient();
     const { data: warehouses } = await this.getInventoryByProductId(productId);
 
+    const prodUuid = Uuid.fromString(productId);
+
     // Filter warehouses that have stock and sort descending by available stock
     const sortedWarehouses = warehouses
       .map(w => ({ ...w, available: Math.max(0, w.cantidad - w.reservado) }))
@@ -67,14 +74,16 @@ class InventarioRepository {
       if (remainingToDeduct <= 0) break;
 
       const deductFromThisWarehouse = Math.min(w.available, remainingToDeduct);
+      const newCantidad = w.cantidad - deductFromThisWarehouse;
+
       const updateQuery = `
         UPDATE inventario_por_producto 
-        SET cantidad = cantidad - ?, ultima_actualizacion = toTimestamp(now()) 
+        SET cantidad = ?, ultima_actualizacion = toTimestamp(now()) 
         WHERE producto_id = ? AND bodega_id = ?
       `;
 
-      await trackExecution('Cassandra', `UPDATE inventario_por_producto (deduct ${deductFromThisWarehouse} from ${w.bodega_id})`, () => {
-        return client.execute(updateQuery, [deductFromThisWarehouse, productId, w.bodega_id], { prepare: true });
+      await trackExecution('Cassandra', `UPDATE inventario_por_producto (deduct ${deductFromThisWarehouse} from ${w.bodega_id}, new qty: ${newCantidad})`, () => {
+        return client.execute(updateQuery, [newCantidad, prodUuid, w.bodega_id], { prepare: true });
       });
 
       remainingToDeduct -= deductFromThisWarehouse;
@@ -96,7 +105,9 @@ class InventarioRepository {
       INSERT INTO inventario_por_producto (producto_id, bodega_id, cantidad, reservado, umbral_minimo, ultima_actualizacion)
       VALUES (?, ?, ?, ?, ?, toTimestamp(now()))
     `;
-    const params = [productId, bodegaId, cantidad, reservado, umbralMinimo];
+    
+    const prodUuid = Uuid.fromString(productId);
+    const params = [prodUuid, bodegaId, cantidad, reservado, umbralMinimo];
 
     await trackExecution('Cassandra', `INSERT inventario_por_producto prod=${productId} bodega=${bodegaId} qty=${cantidad}`, () => {
       return client.execute(query, params, { prepare: true });

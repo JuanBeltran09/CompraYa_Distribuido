@@ -1,6 +1,9 @@
 const CarritoRepository = require('../repositories/CarritoRepository');
 const ProductoRepository = require('../repositories/ProductoRepository');
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isValidUuid = (id) => typeof id === 'string' && UUID_REGEX.test(id);
+
 class CartController {
   /**
    * Get the active user's cart from Cassandra.
@@ -31,7 +34,7 @@ class CartController {
     const { producto_id, cantidad } = req.body;
     const qty = parseInt(cantidad || 1);
 
-    if (!producto_id || isNaN(qty) || qty <= 0) {
+    if (!producto_id || !isValidUuid(producto_id) || isNaN(qty) || qty <= 0) {
       return res.status(400).json({
         success: false,
         message: 'Producto o cantidad inválida.'
@@ -79,7 +82,7 @@ class CartController {
     const { cantidad } = req.body;
     const qty = parseInt(cantidad);
 
-    if (!producto_id || isNaN(qty) || qty <= 0) {
+    if (!producto_id || !isValidUuid(producto_id) || isNaN(qty) || qty <= 0) {
       return res.status(400).json({
         success: false,
         message: 'Parámetros inválidos o cantidad incorrecta.'
@@ -123,7 +126,7 @@ class CartController {
   async removeItem(req, res) {
     const { producto_id } = req.params;
     
-    if (!producto_id) {
+    if (!producto_id || !isValidUuid(producto_id)) {
       return res.status(400).json({
         success: false,
         message: 'Identificador de producto inválido.'
@@ -165,12 +168,14 @@ class CartController {
       for (const item of items) {
         const prodId = item.producto_id;
         const qty = parseInt(item.cantidad);
-        if (prodId && !isNaN(qty) && qty > 0) {
+        if (prodId && isValidUuid(prodId) && !isNaN(qty) && qty > 0) {
           await CarritoRepository.addOrIncrementItem(
             req.user.id,
             prodId,
             qty
           );
+        } else {
+          console.warn(`[Sync Cart] Ignorando item inválido o con ID de legado: ${prodId}`);
         }
       }
 

@@ -345,7 +345,7 @@ class CompraYaApp {
         
         this.categories.forEach(cat => {
           html += `
-            <div class="category-pill" data-category-id="${cat.id}" onclick="app.selectCategory(${cat.id})">
+            <div class="category-pill" data-category-id="${cat.id}" onclick="app.selectCategory('${cat.id}')">
               ${cat.nombre}
             </div>
           `;
@@ -569,7 +569,12 @@ class CompraYaApp {
   loadGuestCart() {
     try {
       const stored = localStorage.getItem('guest_cart');
-      this.cartItems = stored ? JSON.parse(stored) : [];
+      const parsed = stored ? JSON.parse(stored) : [];
+      const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      this.cartItems = parsed.filter(item => item && item.producto_id && UUID_REGEX.test(item.producto_id));
+      if (parsed.length !== this.cartItems.length) {
+        this.saveGuestCart();
+      }
       this.updateCartBadge();
     } catch (e) {
       this.cartItems = [];
@@ -595,8 +600,11 @@ class CompraYaApp {
       const stored = localStorage.getItem('guest_cart');
       if (stored) {
         const parsed = JSON.parse(stored);
+        const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
         parsed.forEach(item => {
-          guestItems.push({ producto_id: item.producto_id, cantidad: item.cantidad });
+          if (item && item.producto_id && UUID_REGEX.test(item.producto_id)) {
+            guestItems.push({ producto_id: item.producto_id, cantidad: item.cantidad });
+          }
         });
       }
     } catch (e) {
